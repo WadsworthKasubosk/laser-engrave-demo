@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>激光雕刻定制</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #f5f5f5; min-height: 100vh; }
+  .container { max-width: 960px; margin: 0 auto; padding: 20px; }
+  h1 { text-align: center; margin: 20px 0; color: #333; font-size: 22px; }
+  .main { display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; }
+  .panel { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .form-panel { flex: 1; min-width: 320px; max-width: 420px; }
+  .preview-panel { flex: 1; min-width: 300px; max-width: 380px; display: flex; flex-direction: column; align-items: center; }
+
+  label { display: block; font-size: 13px; color: #666; margin-top: 14px; margin-bottom: 4px; font-weight: 500; }
+  select, input[type=text], input[type=email] {
+    width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px;
+    font-size: 14px; background: #fafafa; transition: border-color .2s;
+  }
+  select:focus, input:focus { outline: none; border-color: #ff6b6b; background: #fff; }
+  .preview-box {
+    width: 240px; height: 400px; border: 2px solid #eee; border-radius: 16px;
+    overflow: hidden; background: #fafafa; margin: 10px 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #previewSvg { width: 100%; height: 100%; }
+  .preview-label { font-size: 12px; color: #999; text-align: center; }
+  .btn {
+    width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 16px;
+    font-weight: 600; cursor: pointer; margin-top: 16px; transition: all .2s;
+  }
+  .btn-primary { background: #ff6b6b; color: #fff; }
+  .btn-primary:hover { background: #ee5a5a; transform: translateY(-1px); }
+  .btn-primary:disabled { background: #ccc; cursor: not-allowed; transform: none; }
+  .btn-secondary { background: #fff; color: #ff6b6b; border: 1px solid #ff6b6b; }
+  .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    padding: 12px 24px; border-radius: 8px; font-size: 14px; z-index: 999;
+    opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .toast-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+  .toast-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+  .info-row { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #999; margin-top: 8px; }
+  .info-row span { background: #f0f0f0; padding: 2px 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>激光雕刻定制</h1>
+  <div class="main">
+    <!-- 表单 -->
+    <div class="panel form-panel">
+      <label>产品型号</label>
+      <select id="product" onchange="updatePreview()"></select>
+
+      <label>材质</label>
+      <select id="material" onchange="updatePreview()"></select>
+
+      <label>雕刻文字</label>
+      <input type="text" id="text" placeholder="例如：豆豆 2024.05.20" maxlength="30" oninput="updatePreview()">
+
+      <label>字体</label>
+      <select id="font" onchange="updatePreview()"></select>
+
+      <label>素材图标</label>
+      <select id="icon" onchange="updatePreview()">
+        <option value="">无</option>
+      </select>
+
+      <label>位置</label>
+      <select id="position" onchange="updatePreview()"></select>
+
+      <label>字号</label>
+      <select id="size" onchange="updatePreview()">
+        <option value="small">小</option>
+        <option value="medium" selected>中</option>
+        <option value="large">大</option>
+      </select>
+
+      <label>联系人</label>
+      <input type="text" id="customer_name" placeholder="您的姓名">
+
+      <label>联系方式</label>
+      <input type="email" id="customer_email" placeholder="email@example.com">
+
+      <button class="btn btn-primary" id="submitBtn" onclick="submitOrder()">提交订单</button>
+    </div>
+
+    <!-- 预览 -->
+    <div class="panel preview-panel">
+      <div class="preview-label">实时预览</div>
+      <div class="preview-box" id="previewBox">
+        <svg id="previewSvg" viewBox="0 0 300 500"></svg>
+      </div>
+      <div class="info-row">
+        <span id="infoPosition">位置: --</span>
+        <span id="infoFont">字体: --</span>
+        <span id="infoMaterial">材质: --</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '';
+
+// ── 初始化 ────────────────────────────────────
+async function init() {
+  try {
+    const [prods, fonts, icons, positions] = await Promise.all([
+      fetch(API + '/api/products').then(r => r.json()),
+      fetch(API + '/api/fonts').then(r => r.json()),
+      fetch(API + '/api/icons').then(r => r.json()),
+      fetch(API + '/api/positions').then(r => r.json()),
+    ]);
+
+    populate('product', prods, p => `${p.name}`, p => p.id);
+    populate('font', fonts, f => f.name, f => f.name);
+    icons.forEach(i => {
+      const opt = document.createElement('option');
+      opt.value = i.name; opt.textContent = i.name;
+      document.getElementById('icon').appendChild(opt);
+    });
+    populate('position', positions, p => p.name, p => p.name);
+    document.getElementById('position').value = 'bottom';
+
+    onProductChange();
+    updatePreview();
+  } catch (e) {
+    console.error('初始化失败:', e);
+    showToast('加载数据失败，请确保后端已启动', 'error');
+  }
+}
+
+function populate(id, items, labelFn, valFn) {
+  const sel = document.getElementById(id);
+  sel.innerHTML = '';
+  items.forEach(item => {
+    const opt = document.createElement('option');
+    opt.value = valFn(item); opt.textContent = labelFn(item);
+    sel.appendChild(opt);
+  });
+}
+
+// ── 产品切换 → 材质联动 ───────────────────
+let allProducts = [];
+async function onProductChange() {
+  if (allProducts.length === 0) {
+    allProducts = await fetch(API + '/api/products').then(r => r.json());
+  }
+  const pid = document.getElementById('product').value;
+  const prod = allProducts.find(p => p.id === pid);
+  if (!prod) return;
+  populate('material', prod.materials.map(m => ({name:m})), m=>m.name, m=>m.name);
+  updatePreview();
+}
+
+// ── 预览 ─────────────────────────────────────
+async function updatePreview() {
+  const pid = document.getElementById('product').value;
+  if (!pid) return;
+
+  const body = {
+    product_id: pid,
+    material: document.getElementById('material').value,
+    text: document.getElementById('text').value,
+    font: document.getElementById('font').value,
+    icon: document.getElementById('icon').value || null,
+    position: document.getElementById('position').value,
+    size: document.getElementById('size').value,
+  };
+
+  try {
+    const resp = await fetch(API + '/api/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    document.getElementById('previewBox').innerHTML = data.svg;
+
+    document.getElementById('infoPosition').textContent = '位置: ' + body.position;
+    document.getElementById('infoFont').textContent = '字体: ' + (body.font || '--');
+    document.getElementById('infoMaterial').textContent = '材质: ' + (body.material || '--');
+  } catch (e) {
+    console.error('预览失败:', e);
+  }
+}
+
+// ── 提交 ─────────────────────────────────────
+async function submitOrder() {
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  btn.textContent = '提交中...';
+
+  const body = {
+    product_id: document.getElementById('product').value,
+    material: document.getElementById('material').value,
+    text: document.getElementById('text').value,
+    font: document.getElementById('font').value,
+    icon: document.getElementById('icon').value || null,
+    position: document.getElementById('position').value,
+    size: document.getElementById('size').value,
+    customer_name: document.getElementById('customer_name').value,
+    customer_email: document.getElementById('customer_email').value,
+  };
+
+  try {
+    const resp = await fetch(API + '/api/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+
+    if (resp.ok) {
+      showToast(`✅ 订单已提交！编号: ${data.order_id}`, 'success');
+    } else {
+      showToast(data.detail || '提交失败', 'error');
+    }
+  } catch (e) {
+    showToast('网络错误，请重试', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '提交订单';
+  }
+}
+
+// ── Toast ────────────────────────────────────
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast toast-' + type + ' show';
+  setTimeout(() => { t.className = 'toast'; }, 3000);
+}
+
+document.getElementById('product').addEventListener('change', onProductChange);
+init();
+</script>
+</body>
+</html>
